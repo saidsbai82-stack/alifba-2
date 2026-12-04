@@ -1,0 +1,173 @@
+{
+  "entities": {
+    "RegistrationRequest": {
+      "title": "RegistrationRequest",
+      "description": "User registration and access approval request managed by the supervisor (learnwithbrotes@gmail.com).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the applicant.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google account email of the applicant.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the applicant.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Google profile avatar URL.",
+          "maxLength": 1000
+        },
+        "learnerNote": {
+          "type": "string",
+          "description": "Optional note submitted by the applicant with their registration request.",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "description": "Current approval state of the registration request.",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "hasSecretCode": {
+          "type": "boolean",
+          "description": "Indicates whether the supervisor has issued a secret code for this applicant."
+        },
+        "codeRedeemed": {
+          "type": "boolean",
+          "description": "Indicates whether the user unlocked access via a secret code."
+        },
+        "redeemedCode": {
+          "type": "string",
+          "description": "The secret code redeemed by the user, if any.",
+          "maxLength": 64
+        },
+        "adminNote": {
+          "type": "string",
+          "description": "Optional note from the supervisor.",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the request was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "photoURL",
+        "learnerNote",
+        "status",
+        "hasSecretCode",
+        "codeRedeemed",
+        "redeemedCode",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SecretCode": {
+      "title": "SecretCode",
+      "description": "Secret activation code issued by the supervisor (learnwithbrotes@gmail.com) to unlock all letters.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Unique secret access code.",
+          "minLength": 6,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetEmail": {
+          "type": "string",
+          "description": "Optional bound applicant email address, or empty for any signed-in user.",
+          "maxLength": 254
+        },
+        "targetUid": {
+          "type": "string",
+          "description": "Optional bound applicant UID, or empty for any signed-in user.",
+          "maxLength": 128
+        },
+        "targetName": {
+          "type": "string",
+          "description": "Applicant name label for the supervisor.",
+          "maxLength": 120
+        },
+        "issuedBy": {
+          "type": "string",
+          "description": "Email of the supervisor who issued the code.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "used": {
+          "type": "boolean",
+          "description": "Whether this secret code has already been redeemed."
+        },
+        "usedByUid": {
+          "type": "string",
+          "description": "UID of the user who redeemed this code.",
+          "maxLength": 128
+        },
+        "usedByEmail": {
+          "type": "string",
+          "description": "Email of the user who redeemed this code.",
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the code was generated."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": [
+        "code",
+        "targetEmail",
+        "targetUid",
+        "targetName",
+        "issuedBy",
+        "used",
+        "usedByUid",
+        "usedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/registration_requests/{userId}": {
+      "schema": {
+        "$ref": "#/entities/RegistrationRequest"
+      },
+      "description": "Stores registration requests keyed by Firebase Auth UID. Users can read/create their own request; supervisor (learnwithbrotes@gmail.com) can list, approve, reject, or mark a secret code as issued."
+    },
+    "/secret_codes/{codeId}": {
+      "schema": {
+        "$ref": "#/entities/SecretCode"
+      },
+      "description": "Stores secret activation codes generated by the supervisor (learnwithbrotes@gmail.com). Only the supervisor can read/list/create/delete codes; verified applicants can atomically redeem an unused matching code alongside updating their registration request."
+    }
+  }
+}

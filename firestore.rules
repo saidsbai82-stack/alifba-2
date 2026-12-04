@@ -1,0 +1,249 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny all reads and writes
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable validation and identity helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'learnwithbrotes@gmail.com';
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidRegistrationRequest(data) {
+      return data.keys().hasAll([
+        'uid',
+        'email',
+        'displayName',
+        'photoURL',
+        'learnerNote',
+        'status',
+        'hasSecretCode',
+        'codeRedeemed',
+        'redeemedCode',
+        'adminNote',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid',
+        'email',
+        'displayName',
+        'photoURL',
+        'learnerNote',
+        'status',
+        'hasSecretCode',
+        'codeRedeemed',
+        'redeemedCode',
+        'adminNote',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+      data.photoURL is string && data.photoURL.size() <= 1000 &&
+      data.learnerNote is string && data.learnerNote.size() <= 300 &&
+      data.status in ['pending', 'approved', 'rejected'] &&
+      data.hasSecretCode is bool &&
+      data.codeRedeemed is bool &&
+      data.redeemedCode is string && data.redeemedCode.size() <= 64 &&
+      data.adminNote is string && data.adminNote.size() <= 300 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidSecretCode(data) {
+      return data.keys().hasAll([
+        'code',
+        'targetEmail',
+        'targetUid',
+        'targetName',
+        'issuedBy',
+        'used',
+        'usedByUid',
+        'usedByEmail',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'code',
+        'targetEmail',
+        'targetUid',
+        'targetName',
+        'issuedBy',
+        'used',
+        'usedByUid',
+        'usedByEmail',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.code) && data.code.size() >= 6 && data.code.size() <= 32 &&
+      data.targetEmail is string && data.targetEmail.size() <= 254 &&
+      data.targetUid is string && data.targetUid.size() <= 128 &&
+      data.targetName is string && data.targetName.size() <= 120 &&
+      data.issuedBy is string && data.issuedBy.size() >= 3 && data.issuedBy.size() <= 254 &&
+      data.used is bool &&
+      data.usedByUid is string && data.usedByUid.size() <= 128 &&
+      data.usedByEmail is string && data.usedByEmail.size() <= 254 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Connectivity health-check document (non-sensitive)
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection';
+    }
+
+    // Registration requests keyed by user UID
+    match /registration_requests/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().uid == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidRegistrationRequest(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          // Admin creating a request record directly
+          isAdmin()
+          ||
+          // Applicant submitting a new pending registration request
+          (
+            isOwner(userId) &&
+            incoming().uid == request.auth.uid &&
+            incoming().email == request.auth.token.email &&
+            incoming().status == 'pending' &&
+            incoming().hasSecretCode == false &&
+            incoming().codeRedeemed == false &&
+            incoming().redeemedCode == '' &&
+            incoming().adminNote == ''
+          )
+          ||
+          // Applicant creating & immediately unlocking via an atomic valid secret code redemption
+          (
+            isOwner(userId) &&
+            incoming().uid == request.auth.uid &&
+            incoming().email == request.auth.token.email &&
+            incoming().status == 'approved' &&
+            incoming().hasSecretCode == true &&
+            incoming().codeRedeemed == true &&
+            isValidId(incoming().redeemedCode) &&
+            incoming().adminNote == '' &&
+            getAfter(/databases/$(database)/documents/secret_codes/$(incoming().redeemedCode)).data.used == true &&
+            getAfter(/databases/$(database)/documents/secret_codes/$(incoming().redeemedCode)).data.usedByUid == request.auth.uid
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidRegistrationRequest(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Tier 1: Supervisor (learnwithbrotes@gmail.com) manages status, secret code status, and notes
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'hasSecretCode', 'adminNote', 'updatedAt'])
+          )
+          ||
+          // Tier 2a: Owner updates profile display fields while pending or approved
+          (
+            isOwner(userId) &&
+            existing().status != 'rejected' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'learnerNote', 'updatedAt'])
+          )
+          ||
+          // Tier 2b: Owner atomically redeems a valid secret code
+          (
+            isOwner(userId) &&
+            existing().codeRedeemed == false &&
+            incoming().status == 'approved' &&
+            incoming().codeRedeemed == true &&
+            isValidId(incoming().redeemedCode) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'codeRedeemed', 'redeemedCode', 'updatedAt']) &&
+            getAfter(/databases/$(database)/documents/secret_codes/$(incoming().redeemedCode)).data.used == true &&
+            getAfter(/databases/$(database)/documents/secret_codes/$(incoming().redeemedCode)).data.usedByUid == request.auth.uid
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Secret activation codes managed by the supervisor (learnwithbrotes@gmail.com)
+    match /secret_codes/{codeId} {
+      allow get: if isValidId(codeId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(codeId) &&
+        isValidSecretCode(incoming()) &&
+        incoming().code == codeId &&
+        incoming().issuedBy == request.auth.token.email &&
+        incoming().used == false &&
+        incoming().usedByUid == '' &&
+        incoming().usedByEmail == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(codeId) &&
+        isValidSecretCode(incoming()) &&
+        incoming().code == existing().code &&
+        incoming().issuedBy == existing().issuedBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Tier 1: Supervisor can update binding or revoke/reset code
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['targetEmail', 'targetUid', 'targetName', 'used', 'usedByUid', 'usedByEmail', 'updatedAt'])
+          )
+          ||
+          // Tier 2: Verified user atomically redeems an unused matching secret code
+          (
+            existing().used == false &&
+            incoming().used == true &&
+            incoming().usedByUid == request.auth.uid &&
+            incoming().usedByEmail == request.auth.token.email &&
+            (existing().targetUid == '' || existing().targetUid == request.auth.uid) &&
+            (existing().targetEmail == '' || existing().targetEmail == request.auth.token.email) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['used', 'usedByUid', 'usedByEmail', 'updatedAt']) &&
+            getAfter(/databases/$(database)/documents/registration_requests/$(request.auth.uid)).data.redeemedCode == codeId
+          )
+        );
+
+      allow delete: if isValidId(codeId) && isAdmin();
+    }
+  }
+}
