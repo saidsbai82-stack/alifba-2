@@ -127,11 +127,39 @@ export default function App() {
   const [isInfoModalOpen, setIsInfoModalOpen] = useState(false);
   const [isQuizModalOpen, setIsQuizModalOpen] = useState(false);
 
+  // Only ONE window can be open at a time: opening one closes all the others
+  const closeAllModals = useCallback(() => {
+    setIsLetterPickerOpen(false);
+    setIsUserModalOpen(false);
+    setIsSoundSettingsOpen(false);
+    setIsInfoModalOpen(false);
+    setIsQuizModalOpen(false);
+    setIsAccessModalOpen(false);
+    setIsSupervisorModalOpen(false);
+  }, []);
+
+  const openOnly = useCallback(
+    (open: () => void) => {
+      closeAllModals();
+      open();
+    },
+    [closeAllModals]
+  );
+
   // Update letterData whenever currentLetter changes
   useEffect(() => {
     const data = getLetterData(currentLetter);
     setLetterData(data);
   }, [currentLetter]);
+
+  // Escape closes whichever window is open
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeAllModals();
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [closeAllModals]);
 
   // Listen for Firebase Auth state
   useEffect(() => {
@@ -276,10 +304,10 @@ export default function App() {
         setCurrentLetter(char);
       } else {
         setLockedLetterPrompt(char);
-        setIsAccessModalOpen(true);
+        openOnly(() => setIsAccessModalOpen(true));
       }
     },
-    [hasFullAccess]
+    [hasFullAccess, openOnly]
   );
 
   // Navigation: Next / Previous Letter
@@ -356,25 +384,27 @@ export default function App() {
       {showTopNav && (
         <TopNav
           userProfile={userProfile}
-          onOpenUserModal={() => setIsUserModalOpen(true)}
+          onOpenUserModal={() => openOnly(() => setIsUserModalOpen(true))}
           isDark={isDark}
           onToggleTheme={() => setIsDark(!isDark)}
           isFullscreen={isFullscreen}
           onToggleFullscreen={handleToggleFullscreen}
-          onOpenSoundSettings={() => setIsSoundSettingsOpen(true)}
-          onOpenInfoModal={() => setIsInfoModalOpen(true)}
-          onOpenQuiz={() => setIsQuizModalOpen(true)}
+          onOpenSoundSettings={() => openOnly(() => setIsSoundSettingsOpen(true))}
+          onOpenInfoModal={() => openOnly(() => setIsInfoModalOpen(true))}
+          onOpenQuiz={() => openOnly(() => setIsQuizModalOpen(true))}
           onPrint={() => window.print()}
           onToggleNav={() => setShowTopNav(false)}
           firebaseUser={firebaseUser}
           isAdmin={isAdmin}
           myRequest={myRequest}
           pendingRequestsCount={pendingRequestsCount}
-          onOpenAccessModal={() => {
-            setLockedLetterPrompt(null);
-            setIsAccessModalOpen(true);
-          }}
-          onOpenSupervisorModal={() => setIsSupervisorModalOpen(true)}
+          onOpenAccessModal={() =>
+            openOnly(() => {
+              setLockedLetterPrompt(null);
+              setIsAccessModalOpen(true);
+            })
+          }
+          onOpenSupervisorModal={() => openOnly(() => setIsSupervisorModalOpen(true))}
         />
       )}
 
@@ -498,7 +528,7 @@ export default function App() {
         myRequest={myRequest}
         lockedLetter={lockedLetterPrompt}
         onTryFreeLetter={(letter) => setCurrentLetter(letter)}
-        onOpenSupervisorPanel={() => setIsSupervisorModalOpen(true)}
+        onOpenSupervisorPanel={() => openOnly(() => setIsSupervisorModalOpen(true))}
       />
 
       {isAdmin && firebaseUser && (

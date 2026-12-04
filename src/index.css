@@ -171,7 +171,7 @@ body {
   color: var(--ink);
   overflow-x: clip;
 }
-.sky-bg > * { position: relative; z-index: 1; }
+.sky-bg > *:not(.fixed):not(.cloud):not(.float-letter) { position: relative; z-index: 1; }
 
 /* sun + hills decoration, purely visual */
 .sky-bg::before {
