@@ -45,6 +45,12 @@ function getEmbedStartLetter(): string {
 }
 const START_LETTER = IS_QUIZ_EMBED ? getEmbedStartLetter() : 'أ';
 
+// Single sign-in: when this app is shown inside the first app (alifba.onrender.com), the first app tells us
+// whether the signed-in user has full access, so the user does not have to sign in a second time.
+const IS_ANY_EMBED = IS_EMBED || IS_QUIZ_EMBED;
+const PARENT_ORIGIN = 'https://alifba.onrender.com';
+const HAS_PARENT = typeof window !== 'undefined' && window.parent !== window;
+
 function postCloseToParent() {
   try {
     window.parent.postMessage({ type: 'close-quiz' }, '*');
@@ -79,8 +85,12 @@ export default function App() {
   const [isSupervisorModalOpen, setIsSupervisorModalOpen] = useState(false);
   const [lockedLetterPrompt, setLockedLetterPrompt] = useState<string | null>(null);
 
+  const [parentAccess, setParentAccess] = useState<'pending' | 'full' | 'none'>(
+    IS_ANY_EMBED && HAS_PARENT ? 'pending' : 'none'
+  );
+
   const isAdmin = isSupervisorUser(firebaseUser);
-  const hasFullAccess = isAdmin || myRequest?.status === 'approved';
+  const hasFullAccess = isAdmin || myRequest?.status === 'approved' || parentAccess === 'full';
   const pendingRequestsCount = allRequests.filter((r) => r.status === 'pending').length;
 
   // Learners Roster (supports large number of learners)
@@ -230,12 +240,44 @@ export default function App() {
     }
   }, [firebaseUser]);
 
-  // Ensure guests / unapproved users stay on a free-trial letter ('أ' or 'ي')
+  // Ask the first app (parent) whether the user has full access, and listen for its answer
   useEffect(() => {
+    if (!IS_ANY_EMBED || !HAS_PARENT) return;
+    const ask = () => {
+      try {
+        window.parent.postMessage({ type: 'embed-ready' }, PARENT_ORIGIN);
+      } catch {
+        // ignore
+      }
+    };
+    const timer = window.setInterval(ask, 600);
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== PARENT_ORIGIN || e.source !== window.parent) return;
+      if (e.data && e.data.type === 'access') {
+        window.clearInterval(timer);
+        setParentAccess(e.data.fullAccess === true ? 'full' : 'none');
+      }
+    };
+    window.addEventListener('message', onMessage);
+    ask();
+    const giveUp = window.setTimeout(() => {
+      window.clearInterval(timer);
+      setParentAccess((p) => (p === 'pending' ? 'none' : p));
+    }, 3000);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(giveUp);
+      window.removeEventListener('message', onMessage);
+    };
+  }, []);
+
+  // Ensure guests / unapproved users stay on a free-trial letter ('أ' or 'ب')
+  useEffect(() => {
+    if (parentAccess === 'pending') return; // wait for the first app's answer before locking
     if (!hasFullAccess && !isLetterFreeTrial(currentLetter)) {
       setCurrentLetter('أ');
     }
-  }, [hasFullAccess, currentLetter]);
+  }, [hasFullAccess, currentLetter, parentAccess]);
 
   // Persist theme preference without enabling dark black mode
   useEffect(() => {
