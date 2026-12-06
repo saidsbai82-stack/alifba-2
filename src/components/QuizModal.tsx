@@ -34,6 +34,8 @@ interface QuizModalProps {
   soundSettings: SoundSettings;
   isDark: boolean;
   onAwardStar: () => void;
+  /** true when shown inside the first app: no own dark backdrop (the parent dims), click outside closes */
+  embedded?: boolean;
 }
 
 type QuizMode = 'all' | 'core' | PhonologicalSkill;
@@ -192,6 +194,7 @@ export const QuizModal: React.FC<QuizModalProps> = ({
   soundSettings,
   isDark,
   onAwardStar,
+  embedded = false,
 }) => {
   const [mode, setMode] = useState<QuizMode>('all');
   const [currentIdx, setCurrentIdx] = useState(0);
@@ -436,7 +439,20 @@ export const QuizModal: React.FC<QuizModalProps> = ({
   return (
     <div
       dir="rtl"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-fadeIn overflow-y-auto"
+      className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto ${
+        embedded ? '' : 'bg-black/60 backdrop-blur-sm animate-fadeIn'
+      }`}
+      onClick={
+        embedded
+          ? (e) => {
+              if (e.target === e.currentTarget) {
+                playbackRunIdRef.current++;
+                stopSpeech();
+                onClose();
+              }
+            }
+          : undefined
+      }
     >
       <div
         className={`w-full max-w-2xl rounded-3xl p-4 sm:p-6 shadow-2xl transition-all border my-auto max-h-[92vh] overflow-y-auto ${
