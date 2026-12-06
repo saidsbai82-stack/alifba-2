@@ -29,6 +29,11 @@ const STORAGE_KEY_THEME = 'arabic_board_dark';
 const STORAGE_KEY_FONT = 'arabic_board_font';
 const STORAGE_KEY_SOUND = 'arabic_board_sound';
 
+// Embed mode: when the page is opened as /?embed=1 (inside the first app), the top bar is hidden
+// and only the letter board + the letters strip are shown.
+const IS_EMBED =
+  typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('embed') === '1';
+
 const DEFAULT_LEARNER: UserProfile = {
   id: 'learner-default-1',
   name: 'بطل القراءة',
@@ -43,7 +48,7 @@ export default function App() {
   // Current letter (default to 'أ' so free trial is immediately accessible)
   const [currentLetter, setCurrentLetter] = useState<string>('أ');
   const [letterData, setLetterData] = useState<LetterItem>(() => getLetterData('أ'));
-  const [showTopNav, setShowTopNav] = useState(true);
+  const [showTopNav, setShowTopNav] = useState(!IS_EMBED);
 
   // Firebase Auth & Access Control
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -418,7 +423,7 @@ export default function App() {
           onPrevLetter={handlePrevLetter}
           onNextLetter={handleNextLetter}
           showTopNav={showTopNav}
-          onShowTopNav={() => setShowTopNav(true)}
+          onShowTopNav={IS_EMBED ? undefined : () => setShowTopNav(true)}
         />
 
         {/* Quick Alphabet Horizontal Carousel Strip (at bottom for easy switching on laptops/tablets) */}
