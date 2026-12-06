@@ -31,8 +31,27 @@ const STORAGE_KEY_SOUND = 'arabic_board_sound';
 
 // Embed mode: when the page is opened as /?embed=1 (inside the first app), the top bar is hidden
 // and only the letter board + the letters strip are shown.
-const IS_EMBED =
-  typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('embed') === '1';
+const EMBED_PARAMS =
+  typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
+const IS_EMBED = EMBED_PARAMS.get('embed') === '1';
+
+// Quiz embed mode: /?embed=quiz&letter=ب  -> only the challenge window is shown, on a transparent page,
+// so the first app can show it as a medium window over its own (dimmed) interface.
+const IS_QUIZ_EMBED = EMBED_PARAMS.get('embed') === 'quiz';
+function getEmbedStartLetter(): string {
+  const raw = (EMBED_PARAMS.get('letter') || '').trim();
+  const fixed = raw === 'ه' ? 'هـ' : raw;
+  return ALL_ARABIC_ALPHABET.includes(fixed) ? fixed : 'أ';
+}
+const START_LETTER = IS_QUIZ_EMBED ? getEmbedStartLetter() : 'أ';
+
+function postCloseToParent() {
+  try {
+    window.parent.postMessage({ type: 'close-quiz' }, '*');
+  } catch {
+    // ignore
+  }
+}
 
 const DEFAULT_LEARNER: UserProfile = {
   id: 'learner-default-1',
@@ -46,8 +65,8 @@ const DEFAULT_LEARNER: UserProfile = {
 
 export default function App() {
   // Current letter (default to 'أ' so free trial is immediately accessible)
-  const [currentLetter, setCurrentLetter] = useState<string>('أ');
-  const [letterData, setLetterData] = useState<LetterItem>(() => getLetterData('أ'));
+  const [currentLetter, setCurrentLetter] = useState<string>(START_LETTER);
+  const [letterData, setLetterData] = useState<LetterItem>(() => getLetterData(START_LETTER));
   const [showTopNav, setShowTopNav] = useState(!IS_EMBED);
 
   // Firebase Auth & Access Control
@@ -153,9 +172,20 @@ export default function App() {
 
   // Update letterData whenever currentLetter changes
   useEffect(() => {
-    const data = getLetterData(currentLetter);
-    setLetterData(data);
+    setLetterData((prev) => (prev.letter === currentLetter ? prev : getLetterData(currentLetter)));
   }, [currentLetter]);
+
+  // Quiz embed: transparent page + Escape closes the window in the parent app
+  useEffect(() => {
+    if (!IS_QUIZ_EMBED) return;
+    document.documentElement.style.background = 'transparent';
+    document.body.style.background = 'transparent';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') postCloseToParent();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // Escape closes whichever window is open
   useEffect(() => {
@@ -376,6 +406,22 @@ export default function App() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [letterData, soundSettings, handleNextLetter, handlePrevLetter]);
+
+  if (IS_QUIZ_EMBED) {
+    return (
+      <div className={currentFont}>
+        <QuizModal
+          isOpen
+          embedded
+          onClose={postCloseToParent}
+          letterItem={letterData}
+          soundSettings={soundSettings}
+          isDark={false}
+          onAwardStar={handleAwardStar}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className={`sky-bg min-h-screen flex flex-col ${currentFont}`}>
