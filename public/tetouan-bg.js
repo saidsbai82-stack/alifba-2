@@ -13,6 +13,8 @@
 (function () {
   'use strict';
   if (window.TetouanBG) return;
+  // The quiz window (?embed=quiz) is shown over the first app's own scene: stay out of it.
+  if (/[?&]embed=quiz(&|$)/.test(location.search)) return;
 
   var KEY = 'baraem_theme_v1';
   var root = document.documentElement;
