@@ -290,3 +290,9 @@ main img { animation: breathe 4.8s ease-in-out infinite; transform-origin: cente
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ===== Tetouan animated background (public/tetouan-bg.js) replaces the old sky, sun, hills and clouds ===== */
+.sky-bg { background: transparent; }
+.sky-bg::before,
+.sky-bg::after,
+.cloud { display: none; }

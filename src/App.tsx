@@ -285,6 +285,10 @@ export default function App() {
     try {
       localStorage.setItem(STORAGE_KEY_THEME, String(isDark));
     } catch {}
+    // Inside the first app the mode comes from it (?theme=...), so only sync when opened on its own
+    if (!IS_ANY_EMBED) {
+      (window as unknown as { TetouanBG?: { setDark: (v: boolean) => void } }).TetouanBG?.setDark(isDark);
+    }
   }, [isDark]);
 
   // Persist learners list & active learner ID
