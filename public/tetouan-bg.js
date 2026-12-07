@@ -46,10 +46,22 @@
   var ctx = canvas.getContext('2d');
   if (!ctx) return;
 
+  // The canvas lives directly under <html>, so frameworks that rebuild <body> cannot wipe it.
   function mount() {
-    if (!canvas.parentNode) (document.body || root).insertBefore(canvas, (document.body || root).firstChild);
+    if (canvas.parentNode !== root) root.insertBefore(canvas, root.firstChild);
   }
-  if (document.body) mount(); else document.addEventListener('DOMContentLoaded', mount);
+  mount();
+  // If anything removes it anyway, put it back.
+  new MutationObserver(function () { if (canvas.parentNode !== root) mount(); })
+    .observe(root, { childList: true });
+
+  // Apps often paint an opaque background on html/body/#root once they load, hiding the canvas.
+  // Make those layers see-through so the animated sky shows behind the whole UI.
+  var st = document.createElement('style');
+  st.setAttribute('data-tetouan-bg', '');
+  st.textContent =
+    'html,body,#root,#app,#__next,#app-root,main#root{background:transparent!important;background-image:none!important}';
+  (document.head || root).appendChild(st);
 
   var width = 0, height = 0, tick = 0, raf = 0, pointerX = 0.5, pointerY = 0.5;
   var clouds = [], stars = [], fireflies = [];
